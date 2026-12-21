@@ -74,7 +74,7 @@
     .class-archon{color:var(--archon);background:rgba(77,156,200,.14)}
     .empty{padding:34px 15px;text-align:center;color:var(--muted);border:1px dashed var(--line);border-radius:15px;font-size:13px}
     .bottom-nav{position:fixed;bottom:0;left:0;right:0;z-index:12;background:rgba(13,13,13,.94);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid var(--line);padding:9px 12px calc(9px + env(safe-area-inset-bottom));display:flex;justify-content:center}
-    .nav-inner{width:100%;max-width:720px;display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
+    .nav-inner{width:100%;max-width:720px;display:grid;grid-template-columns:repeat(5,1fr);gap:3px}
     .nav-btn{border:0;background:transparent;color:#777;padding:7px 4px;border-radius:10px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;cursor:pointer}
     .nav-btn.active{color:#fff;background:#1b1b1b}.nav-icon{font-size:18px;line-height:1}
     .article-head{padding:6px 0 18px}
@@ -161,6 +161,8 @@
         <button class="nav-btn active" data-page="catalog"><span class="nav-icon">▦</span>Каталог</button>
         <button class="nav-btn" data-page="categories"><span class="nav-icon">☷</span>Категории</button>
         <button class="nav-btn" data-page="editor"><span class="nav-icon">＋</span>Создать</button>
+        <button class="nav-btn" data-page="experiments"><span class="nav-icon">⚗</span>Эксперименты</button>
+        <button class="nav-btn" data-page="settings"><span class="nav-icon">⇅</span>Данные</button>
       </div>
     </nav>
   </div>
@@ -185,11 +187,12 @@
     ]
   };
   let data = loadData();
+  let lastExperiment = null;
   let current = {page:'catalog',articleId:null,filter:'all',categoryId:null};
   let stack = [], forwardStack = [], editingId = null, selectedImage = '';
   const $ = id => document.getElementById(id);
-  function loadData(){ try { const d=JSON.parse(localStorage.getItem(STORAGE_KEY)); return d && Array.isArray(d.articles) && Array.isArray(d.categories) ? d : structuredClone(initial); } catch(e){ return structuredClone(initial); } }
-  function save(){ try { localStorage.setItem(STORAGE_KEY,JSON.stringify(data)); } catch(e){ toast('Не удалось сохранить. Возможно, превышен лимит памяти для изображений.'); } }
+  function loadData(){ try { const d=JSON.parse(localStorage.getItem(STORAGE_KEY)); return d && Array.isArray(d.articles) && Array.isArray(d.categories) ? {...d,experiments:Array.isArray(d.experiments)?d.experiments:[]} : structuredClone({...initial,experiments:[]}); } catch(e){ return structuredClone(initial); } }
+  function save(){ try { if(!Array.isArray(data.experiments))data.experiments=[]; localStorage.setItem(STORAGE_KEY,JSON.stringify(data)); } catch(e){ toast('Не удалось сохранить. Возможно, превышен лимит памяти для изображений.'); } }
   function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
   function toast(msg){const t=$('toast');t.textContent=msg;t.classList.remove('hidden');clearTimeout(toast.timer);toast.timer=setTimeout(()=>t.classList.add('hidden'),2400);}
   function classCss(c){return 'class-'+(CLASS_CSS[c]||'');}
@@ -203,7 +206,7 @@
   }
   function goBack(){if(!stack.length)return;forwardStack.push({...current});current=stack.pop();render();window.scrollTo({top:0,behavior:'instant'});}
   function goForward(){if(!forwardStack.length)return;stack.push({...current});current=forwardStack.pop();render();window.scrollTo({top:0,behavior:'instant'});}
-  function render(){if(current.page==='catalog')renderCatalog();else if(current.page==='article')renderArticle();else if(current.page==='editor')renderEditor();else if(current.page==='categories')renderCategories();}
+  function render(){if(current.page==='catalog')renderCatalog();else if(current.page==='article')renderArticle();else if(current.page==='editor')renderEditor();else if(current.page==='categories')renderCategories();else if(current.page==='experiments')renderExperiments();else if(current.page==='settings')renderSettings();}
   function renderCatalog(){
     const q=(window.catalogQuery||'').toLowerCase();
     const items=data.articles.filter(a=>(current.filter==='all'||a.class===current.filter)&&(!current.categoryId||a.categoryId===current.categoryId)&&[a.number,a.title,a.summary].join(' ').toLowerCase().includes(q));
@@ -272,6 +275,50 @@
     $('add-category').onclick=()=>{const name=$('cat-name').value.trim(),parentId=$('cat-parent').value||null;if(!name){toast('Введите название категории');return;}data.categories.push({id:'cat-'+Date.now(),name,parentId});save();renderCategories();toast('Категория создана');};
     document.querySelectorAll('[data-cat-delete]').forEach(b=>b.onclick=()=>{const id=b.dataset.catDelete;if(data.articles.some(a=>a.categoryId===id)){toast('Сначала перенесите статьи из этой категории');return;}if(data.categories.some(c=>c.parentId===id)){toast('Сначала удалите вложенные категории');return;}data.categories=data.categories.filter(c=>c.id!==id);save();renderCategories();});
   }
+
+  function renderSettings(){
+    $('main').innerHTML=`<div class="eyebrow">ARCHIVE TRANSFER</div><h1>Резервная копия</h1><p class="muted" style="font-size:13px">Переносите статьи, категории и сохранённые эксперименты между установленным приложением и Safari.</p>
+      <div class="editor-grid">
+        <div class="category-row"><div><b>Экспортировать архив</b><div class="subcat">Создать JSON-файл со всеми данными</div></div><button class="btn primary" id="export-data">Экспорт</button></div>
+        <div class="category-row"><div><b>Импортировать архив</b><div class="subcat">Загрузить ранее сохранённый JSON-файл</div></div><button class="btn" id="import-data">Импорт</button></div>
+        <input id="import-file" type="file" accept=".json,application/json" class="hidden">
+        <p class="hint">При импорте можно заменить текущий архив или объединить его с загруженным. Перед заменой обязательно экспортируйте текущие данные. Фотографии статей включаются в резервную копию.</p>
+        <div class="category-row"><div><b>Содержимое этого архива</b><div class="subcat">${data.articles.length} статей · ${data.categories.length} категорий · ${(data.experiments||[]).length} экспериментов</div></div></div>
+      </div>`;
+    $('export-data').onclick=()=>{const payload={format:'SCP-BiblioteX-backup',version:2,exportedAt:new Date().toISOString(),data};const blob=new Blob([JSON.stringify(payload)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='SCP_BiblioteX_backup_'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);toast('Резервная копия подготовлена');};
+    $('import-data').onclick=()=>$('import-file').click();
+    $('import-file').onchange=async e=>{const f=e.target.files[0];if(!f)return;try{const raw=JSON.parse(await f.text());const incoming=raw.data||raw;if(!Array.isArray(incoming.articles)||!Array.isArray(incoming.categories)){throw Error('Неверный формат архива');}incoming.experiments=Array.isArray(incoming.experiments)?incoming.experiments:[];const mode=confirm('Нажмите OK, чтобы ЗАМЕНИТЬ текущий архив данными файла. Нажмите Отмена, чтобы ОБЪЕДИНИТЬ записи.');if(mode){data={...incoming};}else{const merge=(a,b)=>[...a,...b.filter(x=>!a.some(y=>y.id===x.id))];data={...data,categories:merge(data.categories,incoming.categories),articles:merge(data.articles,incoming.articles),experiments:merge(data.experiments||[],incoming.experiments)};}save();toast('Импорт завершён');renderSettings();}catch(err){alert('Не удалось импортировать файл: '+err.message);}finally{e.target.value='';}};
+  }
+  function renderExperiments(){
+    const saved=data.experiments||[];
+    $('main').innerHTML=`<div class="eyebrow">FOUNDATION RESEARCH TERMINAL</div><h1>Эксперименты</h1><p class="muted" style="font-size:13px">AI-ассистент анализирует статьи из локального архива BiblioteX. Сценарии могут содержать гипотезы — они будут обозначены отдельно от фактов статей.</p>
+      <div class="editor-grid">
+        <label class="field-group"><span class="field-label">Адрес AI-сервера</span><input class="field" id="ai-endpoint" type="url" placeholder="https://ваш-worker.workers.dev"></label>
+        <label class="field-group"><span class="field-label">Код доступа приложения (если настроен)</span><input class="field" id="ai-token" type="password" placeholder="Не API-ключ OpenAI"></label>
+        <label class="field-group"><span class="field-label">Запрос исследователя</span><textarea class="textarea" id="experiment-prompt" placeholder="Эксперимент: SCP-001 сталкивается с SCP-002. Опиши условия, ход, наблюдения и выводы."></textarea></label>
+        <div class="row-fields"><button class="btn" id="ai-save-settings">Сохранить настройки</button><button class="btn primary" id="run-experiment">▶ Запустить</button></div>
+        <div id="experiment-result" class="hidden"></div>
+        <div class="section-head"><h2>Архив экспериментов</h2><span class="muted" style="font-size:11px">${saved.length}</span></div>
+        <div class="category-list">${saved.slice().reverse().map(x=>`<div class="category-row"><div style="min-width:0"><b>${esc(x.title||'Эксперимент')}</b><div class="subcat">${esc(x.date||'')}</div></div><button class="small-link" data-exp-open="${esc(x.id)}">Открыть</button></div>`).join('')||'<div class="empty">Сохранённых экспериментов пока нет.</div>'}</div>
+      </div>`;
+    $('ai-endpoint').value=localStorage.getItem('scpbibliotex_ai_endpoint')||'';$('ai-token').value=localStorage.getItem('scpbibliotex_ai_token')||'';
+    $('ai-save-settings').onclick=()=>{localStorage.setItem('scpbibliotex_ai_endpoint',$('ai-endpoint').value.trim());localStorage.setItem('scpbibliotex_ai_token',$('ai-token').value.trim());toast('Настройки AI сохранены на этом устройстве');};
+    $('run-experiment').onclick=runExperiment;
+    document.querySelectorAll('[data-exp-open]').forEach(b=>b.onclick=()=>{const x=data.experiments.find(y=>y.id===b.dataset.expOpen);if(!x)return;const box=$('experiment-result');box.classList.remove('hidden');box.innerHTML=`<div class="category-row" style="display:block"><b>${esc(x.title)}</b><div class="article-body" style="margin-top:12px;white-space:pre-wrap">${esc(x.result)}</div><div class="editor-toolbar" style="margin-top:14px"><button class="btn danger" id="delete-exp">Удалить</button></div></div>`;$('delete-exp').onclick=()=>{if(confirm('Удалить эксперимент?')){data.experiments=data.experiments.filter(y=>y.id!==x.id);save();renderExperiments();}};});
+  }
+  async function runExperiment(){
+    const endpoint=$('ai-endpoint').value.trim(),prompt=$('experiment-prompt').value.trim(),token=$('ai-token').value.trim();
+    if(!endpoint||!prompt){toast('Укажите адрес AI-сервера и запрос');return;}
+    localStorage.setItem('scpbibliotex_ai_endpoint',endpoint);localStorage.setItem('scpbibliotex_ai_token',token);
+    const ids=[...new Set((prompt.match(/SCP\s*[-–]?\s*\d{1,4}(?:-\d+)?/gi)||[]).map(x=>x.replace(/\s+/g,'').replace('scp','SCP').replace('scp','SCP')))];
+    const matched=data.articles.filter(a=>ids.some(id=>a.number.toUpperCase()===id.toUpperCase()||a.number.toUpperCase().replace(/\s/g,'')===id.toUpperCase()));
+    if(ids.length&&!matched.length){toast('Указанные SCP-объекты не найдены в локальном каталоге');return;}
+    const context=matched.map(a=>({number:a.number,title:a.title,class:a.class,summary:a.summary,body:a.body}));
+    const box=$('experiment-result');box.classList.remove('hidden');box.innerHTML='<div class="empty">ИИ анализирует материалы локального архива…</div>';$('run-experiment').disabled=true;
+    try{const headers={'Content-Type':'application/json'};if(token)headers['Authorization']='Bearer '+token;const response=await fetch(endpoint.replace(/\/$/,''),{method:'POST',headers,body:JSON.stringify({prompt,objects:context,libraryObjectCount:data.articles.length,language:'ru'})});if(!response.ok)throw Error('Сервер вернул ошибку '+response.status);const result=await response.json();const answer=result.answer||result.output||result.text;if(!answer)throw Error('Сервер не вернул текст ответа');lastExperiment={title:prompt.slice(0,90),result:answer,date:new Date().toLocaleString('ru-RU')};box.innerHTML=`<div class="category-row" style="display:block"><b>Результат исследования</b><div class="article-body" id="ai-answer" style="margin-top:12px;white-space:pre-wrap">${esc(answer)}</div><button class="btn primary" id="save-exp" style="margin-top:14px">Сохранить эксперимент</button></div>`;$('save-exp').onclick=()=>{data.experiments=data.experiments||[];data.experiments.push({id:'exp-'+Date.now(),...lastExperiment,objectIds:ids});save();toast('Эксперимент сохранён в архив');renderExperiments();};}
+    catch(err){box.innerHTML=`<div class="empty">Не удалось получить ответ: ${esc(err.message)}. Проверьте адрес сервера, подключение к интернету и настройки сервера.</div>`;}finally{$('run-experiment').disabled=false;}
+  }
+
   $('emblem').onclick=()=>{$('password-area').classList.remove('hidden');$('password').focus();};
   $('unlock').onclick=unlock;
   $('password').addEventListener('keydown',e=>{if(e.key==='Enter')unlock();});
